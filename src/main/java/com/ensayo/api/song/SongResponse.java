@@ -7,6 +7,7 @@ public record SongResponse(
         String title,
         String artist,
         String musicalKey,
+        Integer bpm,
         String content,
         long createdAt,
         long updatedAt
@@ -18,6 +19,7 @@ public record SongResponse(
                 song.getTitle(),
                 song.getArtist(),
                 song.getMusicalKey(),
+                song.getBpm(),
                 song.getContent(),
                 song.getCreatedAt(),
                 song.getUpdatedAt()
