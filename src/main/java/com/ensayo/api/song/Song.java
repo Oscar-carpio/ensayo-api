@@ -25,6 +25,8 @@ public class Song {
     @Column(nullable = false, length = 10)
     private String musicalKey;
 
+    private Integer bpm;
+
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
 
@@ -72,6 +74,14 @@ public class Song {
 
     public void setMusicalKey(String musicalKey) {
         this.musicalKey = musicalKey;
+    }
+
+    public Integer getBpm() {
+        return bpm;
+    }
+
+    public void setBpm(Integer bpm) {
+        this.bpm = bpm;
     }
 
     public String getContent() {

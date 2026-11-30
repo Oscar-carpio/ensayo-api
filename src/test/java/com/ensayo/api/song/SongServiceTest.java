@@ -95,4 +95,13 @@ class SongServiceTest {
         User user = new User(UUID.randomUUID(), email, "hash", System.currentTimeMillis());
         return users.save(user).getId();
     }
+    @Test
+    void guardaElTempoDeLaCancion() {
+        UUID id = UUID.randomUUID();
+        SongRequest conBpm = new SongRequest("Amazing Grace", "John Newton", "G", "[G]Amazing", 72);
+
+        service.save(owner, id, conBpm);
+
+        assertThat(service.findById(owner, id).bpm()).isEqualTo(72);
+    }
 }

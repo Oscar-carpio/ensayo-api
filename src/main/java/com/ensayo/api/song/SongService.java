@@ -41,6 +41,7 @@ public class SongService {
         song.setTitle(request.title());
         song.setArtist(request.artist());
         song.setMusicalKey(request.musicalKey());
+        song.setBpm(request.bpm());
         song.setContent(request.content());
         song.setDeleted(false);
         song.setUpdatedAt(now);
