@@ -12,7 +12,7 @@ public record SongResponse(
         long updatedAt
 ) {
 
-    static SongResponse from(Song song) {
+    public static SongResponse from(Song song) {
         return new SongResponse(
                 song.getId(),
                 song.getTitle(),
