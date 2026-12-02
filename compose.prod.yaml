@@ -1,0 +1,39 @@
+# Backend completo: PostgreSQL + ensayo-api.
+# Arrancar:  docker compose -f compose.prod.yaml up -d --build
+# Las claves se leen del archivo .env (NUNCA se sube a GitHub).
+name: ensayo-prod
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ensayo
+      POSTGRES_USER: ensayo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en el archivo .env}
+    volumes:
+      # Volumen con nombre: los datos sobreviven aunque borres el contenedor
+      - ensayo-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ensayo -d ensayo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: ensayo-api
+    build: src/main/java/com/ensayo/api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy # espera a que Postgres esté listo
+    environment:
+      # "db" es el nombre del servicio de arriba: Docker lo resuelve solo
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/ensayo
+      SPRING_DATASOURCE_USERNAME: ensayo
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Falta JWT_SECRET en el archivo .env}
+    ports:
+      - "8080:8080"
+
+volumes:
+  ensayo-db:
