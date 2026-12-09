@@ -1,0 +1,23 @@
+# Caddy pide y renueva solo los certificados HTTPS de estos dominios.
+# Requisito: que los registros DNS (A) apunten a la IP de este servidor.
+
+# La API de Ensayo
+api.oscarsoria.dev {
+	encode gzip
+	# "api" es el nombre del servicio en compose: Docker lo resuelve solo
+	reverse_proxy api:8080
+}
+
+# El portfolio (web estática: Angular ya compilado)
+oscarsoria.dev {
+	encode gzip
+	root * /srv/portfolio
+	# Angular decide las rutas en el navegador: si no existe el archivo, index.html
+	try_files {path} /index.html
+	file_server
+}
+
+# www.oscarsoria.dev -> oscarsoria.dev
+www.oscarsoria.dev {
+	redir https://oscarsoria.dev{uri} permanent
+}

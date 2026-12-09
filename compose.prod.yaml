@@ -21,7 +21,7 @@ services:
 
   api:
     image: ensayo-api
-    build: src/main/java/com/ensayo/api
+    build: . # el Dockerfile está en la raíz del proyecto
     restart: unless-stopped
     depends_on:
       db:
