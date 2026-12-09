@@ -1,0 +1,35 @@
+# Lo que se añade en el SERVIDOR encima de compose.prod.yaml:
+#   - Caddy delante, con HTTPS automático (certificados de Let's Encrypt)
+#   - la API deja de estar abierta en el puerto 8080: solo se llega por Caddy
+#
+# Arrancar en el servidor:
+#   docker compose -f compose.prod.yaml -f compose.server.yaml up -d
+
+services:
+  api:
+    # !reset borra los "ports" de compose.prod.yaml: nadie de fuera entra por el 8080
+    ports: !reset []
+    environment:
+      # Java no pasa de 768 MB aunque el servidor tenga más (deja sitio a Postgres)
+      JAVA_TOOL_OPTIONS: -XX:MaxRAM=1g -XX:MaxRAMPercentage=75
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp" # HTTP/3
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # La web del portfolio (HTML ya construido). Por defecto, una página provisional
+      - ${PORTFOLIO_DIR:-./deploy/portfolio}:/srv/portfolio:ro
+      # Aquí guarda Caddy los certificados: si se pierden, los vuelve a pedir
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:
