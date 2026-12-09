@@ -31,12 +31,20 @@ public class AuthService {
         if (users.existsByEmail(email)) {
             throw new EmailAlreadyUsedException();
         }
+        // Sin nombre (app vieja) usamos lo de antes de la @
+        String displayName = request.displayName() == null || request.displayName().isBlank()
+                ? User.defaultDisplayName(email)
+                : request.displayName().trim();
         User user = new User(
                 UUID.randomUUID(),
                 email,
                 passwordEncoder.encode(request.password()),
+                displayName,
                 System.currentTimeMillis()
         );
+        if (request.instruments() != null) {
+            user.replaceInstruments(request.instruments());
+        }
         users.save(user);
         return tokenService.createToken(user.getId());
     }

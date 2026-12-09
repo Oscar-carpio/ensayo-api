@@ -4,12 +4,17 @@ import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Entity
@@ -42,6 +47,16 @@ public class Setlist {
     @CollectionTable(name = "setlist_songs", joinColumns = @JoinColumn(name = "setlist_id"))
     @OrderBy("position")
     private List<SetlistItem> items = new ArrayList<>();
+
+    // Músicos con los que se comparte y su rol. Tabla setlist_members:
+    // la clave del Map es la columna user_id y el valor la columna role.
+    // El PUT del setlist no lo toca: compartir va por sus propios endpoints.
+    @ElementCollection
+    @CollectionTable(name = "setlist_members", joinColumns = @JoinColumn(name = "setlist_id"))
+    @MapKeyColumn(name = "user_id")
+    @Column(name = "role", nullable = false, length = 10)
+    @Enumerated(EnumType.STRING)
+    private Map<UUID, MemberRole> members = new HashMap<>();
 
     protected Setlist() {
     }
@@ -107,5 +122,9 @@ public class Setlist {
 
     public List<SetlistItem> getItems() {
         return items;
+    }
+
+    public Map<UUID, MemberRole> getMembers() {
+        return members;
     }
 }

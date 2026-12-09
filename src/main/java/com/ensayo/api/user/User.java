@@ -1,9 +1,17 @@
 package com.ensayo.api.user;
 
+import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
+import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
 import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 @Entity
@@ -19,17 +27,40 @@ public class User {
     @Column(nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(nullable = false, length = 60)
+    private String displayName;
+
+    // Igual que las canciones de un setlist: una tablita aparte con una fila por instrumento.
+    // EAGER porque casi siempre que mostramos un usuario mostramos también sus instrumentos.
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "user_instruments", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "instrument", nullable = false, length = 20)
+    @Enumerated(EnumType.STRING)
+    private Set<Instrument> instruments = new HashSet<>();
+
     @Column(nullable = false)
     private long createdAt;
 
     protected User() {
     }
 
-    public User(UUID id, String email, String passwordHash, long createdAt) {
+    public User(UUID id, String email, String passwordHash, String displayName, long createdAt) {
         this.id = id;
         this.email = email;
         this.passwordHash = passwordHash;
+        this.displayName = displayName;
         this.createdAt = createdAt;
+    }
+
+    // Constructor de antes: el nombre sale del email. Así los tests que ya tenías siguen compilando
+    public User(UUID id, String email, String passwordHash, long createdAt) {
+        this(id, email, passwordHash, defaultDisplayName(email), createdAt);
+    }
+
+    // "carpio@mail.com" -> "carpio"
+    public static String defaultDisplayName(String email) {
+        int at = email.indexOf('@');
+        return at > 0 ? email.substring(0, at) : email;
     }
 
     public UUID getId() {
@@ -42,6 +73,23 @@ public class User {
 
     public String getPasswordHash() {
         return passwordHash;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
+    }
+
+    public Set<Instrument> getInstruments() {
+        return instruments;
+    }
+
+    public void replaceInstruments(Set<Instrument> newInstruments) {
+        instruments.clear();
+        instruments.addAll(newInstruments);
     }
 
     public long getCreatedAt() {
