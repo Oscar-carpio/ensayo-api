@@ -2,6 +2,7 @@ package com.ensayo.api.sharing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.ensayo.api.TestcontainersConfiguration;
 import com.ensayo.api.setlist.InvalidSetlistException;
@@ -61,11 +62,103 @@ class SharingServiceTest {
         )));
     }
 
+    // ---------- Invitaciones (guía 23) ----------
+
+    @Test
+    void anadirAUnMusicoLeMandaUnaInvitacionYNoEntraHastaAceptar() {
+        List<MemberResponse> members = service.addMember(lider, setlistId, musico, null);
+
+        // El dueño lo ve en la lista, pero como pendiente
+        assertThat(members).extracting(MemberResponse::displayName, MemberResponse::pending)
+                .containsExactly(tuple("Mario", true));
+        // El músico todavía NO ve el setlist, pero sí la invitación
+        assertThat(service.sharedWith(musico)).isEmpty();
+        List<InvitationResponse> invitations = service.invitations(musico);
+        assertThat(invitations).hasSize(1);
+        InvitationResponse invitation = invitations.getFirst();
+        assertThat(invitation.setlistName()).isEqualTo("Domingo");
+        assertThat(invitation.owner().displayName()).isEqualTo("Lidia");
+        assertThat(invitation.songCount()).isEqualTo(2);
+        assertThat(invitation.role()).isEqualTo(MemberRole.VIEWER);
+    }
+
+    @Test
+    void alAceptarPasaASerMiembroYLaInvitacionDesaparece() {
+        service.addMember(lider, setlistId, musico, MemberRole.EDITOR);
+
+        SharedSetlistResponse accepted = service.acceptInvitation(musico, setlistId);
+
+        assertThat(accepted.name()).isEqualTo("Domingo");
+        assertThat(accepted.myRole()).isEqualTo(MemberRole.EDITOR);
+        assertThat(service.invitations(musico)).isEmpty();
+        assertThat(service.sharedWith(musico)).hasSize(1);
+        assertThat(service.members(lider, setlistId)).extracting(MemberResponse::pending)
+                .containsExactly(false);
+    }
+
+    @Test
+    void alRechazarNoEntraYElDuenoYaNoLoVe() {
+        service.addMember(lider, setlistId, musico, null);
+
+        service.declineInvitation(musico, setlistId);
+
+        assertThat(service.invitations(musico)).isEmpty();
+        assertThat(service.sharedWith(musico)).isEmpty();
+        assertThat(service.members(lider, setlistId)).isEmpty();
+        // Ya no hay nada que aceptar
+        assertThatThrownBy(() -> service.acceptInvitation(musico, setlistId))
+                .isInstanceOf(InvitationNotFoundException.class);
+    }
+
+    @Test
+    void invitarDosVecesNoDuplicaYSoloCambiaElRol() {
+        service.addMember(lider, setlistId, musico, null);
+        List<MemberResponse> members = service.addMember(lider, setlistId, musico, MemberRole.EDITOR);
+
+        assertThat(members).hasSize(1);
+        assertThat(members.getFirst().role()).isEqualTo(MemberRole.EDITOR);
+        assertThat(service.invitations(musico)).hasSize(1);
+    }
+
+    @Test
+    void elDuenoPuedeCancelarUnaInvitacion() {
+        service.addMember(lider, setlistId, musico, null);
+
+        service.removeMember(lider, setlistId, musico);
+
+        assertThat(service.invitations(musico)).isEmpty();
+        assertThat(service.members(lider, setlistId)).isEmpty();
+    }
+
+    @Test
+    void siElDuenoBorraElSetlistLaInvitacionNoSeEnsena() {
+        service.addMember(lider, setlistId, musico, null);
+
+        setlists.delete(lider, setlistId);
+
+        assertThat(service.invitations(musico)).isEmpty();
+        assertThatThrownBy(() -> service.acceptInvitation(musico, setlistId))
+                .isInstanceOf(InvitationNotFoundException.class);
+    }
+
+    @Test
+    void nadieAceptaInvitacionesAjenas() {
+        UUID otro = createUser("otro@example.com", "Otro");
+        service.addMember(lider, setlistId, musico, null);
+
+        assertThatThrownBy(() -> service.acceptInvitation(otro, setlistId))
+                .isInstanceOf(InvitationNotFoundException.class);
+        assertThatThrownBy(() -> service.declineInvitation(otro, setlistId))
+                .isInstanceOf(InvitationNotFoundException.class);
+    }
+
+    // ---------- Lo de la guía 20 (ahora pasando por la invitación) ----------
+
     @Test
     void elMusicoAnadidoVeElSetlistConLasCancionesEnOrden() {
         assertThat(service.sharedWith(musico)).isEmpty();
 
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
 
         List<SharedSetlistResponse> shared = service.sharedWith(musico);
         assertThat(shared).hasSize(1);
@@ -79,11 +172,13 @@ class SharingServiceTest {
 
     @Test
     void anadirDosVecesNoDuplicaYElDuenoVeLosMiembros() {
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
         List<MemberResponse> members = service.addMember(lider, setlistId, musico, null);
 
         assertThat(members).extracting(MemberResponse::displayName).containsExactly("Mario");
         assertThat(service.members(lider, setlistId)).hasSize(1);
+        // Ya era miembro: no se le manda otra invitación
+        assertThat(service.invitations(musico)).isEmpty();
     }
 
     @Test
@@ -96,7 +191,7 @@ class SharingServiceTest {
 
     @Test
     void soloElDuenoGestionaLosMiembros() {
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
         UUID otro = createUser("otro@example.com", "Otro");
 
         // Ni siquiera un miembro puede añadir a más gente ni ver la lista
@@ -112,8 +207,8 @@ class SharingServiceTest {
     @Test
     void elMusicoPuedeSalirseYElDuenoPuedeQuitarlo() {
         UUID otro = createUser("otro@example.com", "Otra");
-        service.addMember(lider, setlistId, musico, null);
-        service.addMember(lider, setlistId, otro, null);
+        share(musico, null);
+        share(otro, null);
 
         service.removeMember(musico, setlistId, musico);
         service.removeMember(lider, setlistId, otro);
@@ -125,7 +220,7 @@ class SharingServiceTest {
 
     @Test
     void guardarElSetlistOtraVezNoQuitaLosMiembros() {
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
 
         setlists.save(lider, setlistId, new SetlistRequest("Domingo (v2)", null,
                 List.of(new SetlistItemRequest(song1, 0))));
@@ -136,7 +231,7 @@ class SharingServiceTest {
 
     @Test
     void cancionesYSetlistsBorradosDesaparecen() {
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
 
         songs.delete(lider, song1);
         assertThat(service.sharedWith(musico).getFirst().songs())
@@ -149,7 +244,7 @@ class SharingServiceTest {
 
     @Test
     void porDefectoEsLectorYElDuenoPuedeHacerloEditor() {
-        service.addMember(lider, setlistId, musico, null);
+        share(musico, null);
         assertThat(service.sharedWith(musico).getFirst().myRole()).isEqualTo(MemberRole.VIEWER);
 
         List<MemberResponse> members = service.addMember(lider, setlistId, musico, MemberRole.EDITOR);
@@ -160,7 +255,7 @@ class SharingServiceTest {
 
     @Test
     void unEditorPuedeReordenarTransportarYCambiarElNombre() {
-        service.addMember(lider, setlistId, musico, MemberRole.EDITOR);
+        share(musico, MemberRole.EDITOR);
 
         SharedSetlistResponse updated = service.updateShared(musico, setlistId, new SetlistRequest(
                 "Domingo (ensayo)", 5_000L, List.of(
@@ -179,7 +274,7 @@ class SharingServiceTest {
 
     @Test
     void unEditorPuedeQuitarCancionesPeroNoAnadirNuevas() {
-        service.addMember(lider, setlistId, musico, MemberRole.EDITOR);
+        share(musico, MemberRole.EDITOR);
         UUID otra = createSong(lider, "Otra del líder");
 
         service.updateShared(musico, setlistId, new SetlistRequest("Domingo", null,
@@ -193,7 +288,7 @@ class SharingServiceTest {
 
     @Test
     void unLectorNoPuedeEditar() {
-        service.addMember(lider, setlistId, musico, MemberRole.VIEWER);
+        share(musico, MemberRole.VIEWER);
         UUID extrano = createUser("extrano@example.com", "Extraño");
 
         SetlistRequest request = new SetlistRequest("Hackeado", null, List.of());
@@ -201,6 +296,12 @@ class SharingServiceTest {
                 .isInstanceOf(SetlistNotFoundException.class);
         assertThatThrownBy(() -> service.updateShared(extrano, setlistId, request))
                 .isInstanceOf(SetlistNotFoundException.class);
+    }
+
+    // Invitar + aceptar: lo que antes hacía addMember él solo
+    private void share(UUID memberId, MemberRole role) {
+        service.addMember(lider, setlistId, memberId, role);
+        service.acceptInvitation(memberId, setlistId);
     }
 
     private UUID createUser(String email, String name) {

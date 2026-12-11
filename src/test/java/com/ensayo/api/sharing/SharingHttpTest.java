@@ -1,6 +1,7 @@
 package com.ensayo.api.sharing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -63,7 +64,20 @@ class SharingHttpTest {
         mvc.perform(put("/api/setlists/" + setlistId + "/members/" + musicoId).header("Authorization", lider))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].displayName").value("Mario"))
-                .andExpect(jsonPath("$[0].role").value("VIEWER"));
+                .andExpect(jsonPath("$[0].role").value("VIEWER"))
+                .andExpect(jsonPath("$[0].pending").value(true));
+
+        // Guía 23: al músico le llega una invitación y la acepta
+        mvc.perform(get("/api/shared/setlists").header("Authorization", musico))
+                .andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(get("/api/invitations").header("Authorization", musico))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].setlistName").value("Domingo"))
+                .andExpect(jsonPath("$[0].owner.displayName").value("Lidia"))
+                .andExpect(jsonPath("$[0].songCount").value(1));
+        mvc.perform(post("/api/invitations/" + setlistId + "/accept").header("Authorization", musico))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Domingo"));
 
         // El músico lo ve en "compartidos conmigo", con la canción completa
         mvc.perform(get("/api/shared/setlists").header("Authorization", musico))
@@ -96,6 +110,57 @@ class SharingHttpTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.myRole").value("EDITOR"))
                 .andExpect(jsonPath("$.songs[0].semitones").value(-1));
+    }
+
+    @Test
+    void notasDeGrupoPorHttp() throws Exception {
+        String lider = register("lider@example.com", "Lidia", "[\"VOZ\"]");
+        String musico = register("bateria@example.com", "Bea", "[\"BATERIA\"]");
+        UUID setlistId = UUID.randomUUID();
+        mvc.perform(put("/api/setlists/" + setlistId).header("Authorization", lider)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Ensayo jueves\",\"items\":[]}"))
+                .andExpect(status().isOk());
+
+        // Bea aún no está en el setlist: 404
+        mvc.perform(get("/api/setlists/" + setlistId + "/notes").header("Authorization", musico))
+                .andExpect(status().isNotFound());
+
+        // Lidia invita a Bea y Bea acepta
+        String found = mvc.perform(get("/api/users/search").param("q", "bateria@example.com")
+                        .header("Authorization", lider))
+                .andReturn().getResponse().getContentAsString();
+        String beaId = JsonPath.read(found, "$[0].id");
+        mvc.perform(put("/api/setlists/" + setlistId + "/members/" + beaId).header("Authorization", lider))
+                .andExpect(status().isOk());
+        mvc.perform(post("/api/invitations/" + setlistId + "/accept").header("Authorization", musico))
+                .andExpect(status().isOk());
+
+        // Bea escribe una nota: 201 y vuelve con su nombre
+        String created = mvc.perform(post("/api/setlists/" + setlistId + "/notes").header("Authorization", musico)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"Llego 10 minutos tarde\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authorName").value("Bea"))
+                .andExpect(jsonPath("$.canDelete").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String noteId = JsonPath.read(created, "$.id");
+
+        // Una nota vacía no vale
+        mvc.perform(post("/api/setlists/" + setlistId + "/notes").header("Authorization", musico)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"text\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+
+        // Lidia la ve y, como dueña, puede borrarla
+        mvc.perform(get("/api/setlists/" + setlistId + "/notes").header("Authorization", lider))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].text").value("Llego 10 minutos tarde"))
+                .andExpect(jsonPath("$[0].canDelete").value(true));
+        mvc.perform(delete("/api/setlists/" + setlistId + "/notes/" + noteId).header("Authorization", lider))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/setlists/" + setlistId + "/notes").header("Authorization", musico))
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     @Test

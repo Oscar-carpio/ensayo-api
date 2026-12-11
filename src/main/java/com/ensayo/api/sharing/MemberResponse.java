@@ -7,23 +7,26 @@ import com.ensayo.api.user.UserSummary;
 import java.util.Set;
 import java.util.UUID;
 
-// Un músico con acceso a MI setlist: lo mismo que UserSummary + su rol
+// Un músico con acceso a MI setlist: lo mismo que UserSummary + su rol.
+// pending = true: le he invitado pero todavía no ha aceptado
 public record MemberResponse(
         UUID id,
         String displayName,
         String maskedEmail,
         Set<Instrument> instruments,
-        MemberRole role
+        MemberRole role,
+        boolean pending
 ) {
 
-    static MemberResponse from(User user, MemberRole role) {
+    static MemberResponse from(User user, MemberRole role, boolean pending) {
         UserSummary summary = UserSummary.from(user);
         return new MemberResponse(
                 summary.id(),
                 summary.displayName(),
                 summary.maskedEmail(),
                 summary.instruments(),
-                role
+                role,
+                pending
         );
     }
 }

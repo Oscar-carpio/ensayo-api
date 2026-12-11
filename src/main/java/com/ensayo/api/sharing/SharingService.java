@@ -20,6 +20,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -31,16 +32,24 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional
 public class SharingService {
 
+    // Cuenta a los miembros Y a los invitados pendientes
     static final int MAX_MEMBERS = 20;
 
     private final SetlistRepository setlists;
     private final SongRepository songs;
     private final UserRepository users;
+    private final InvitationRepository invitations;
 
-    public SharingService(SetlistRepository setlists, SongRepository songs, UserRepository users) {
+    public SharingService(
+            SetlistRepository setlists,
+            SongRepository songs,
+            UserRepository users,
+            InvitationRepository invitations
+    ) {
         this.setlists = setlists;
         this.songs = songs;
         this.users = users;
+        this.invitations = invitations;
     }
 
     // ---------- Lado del DUEÑO ----------
@@ -50,7 +59,8 @@ public class SharingService {
         return memberResponses(getOwned(ownerId, setlistId));
     }
 
-    // Añade al músico o, si ya estaba, le cambia el rol. role null = VIEWER
+    // Si el músico YA es miembro: solo le cambia el rol.
+    // Si no: le manda una invitación (o cambia el rol de la que ya tenía). role null = VIEWER
     public List<MemberResponse> addMember(UUID ownerId, UUID setlistId, UUID memberId, MemberRole role) {
         Setlist setlist = getOwned(ownerId, setlistId);
         if (memberId.equals(ownerId)) {
@@ -59,16 +69,29 @@ public class SharingService {
         if (!users.existsById(memberId)) {
             throw new UserNotFoundException(memberId);
         }
-        boolean isNew = !setlist.getMembers().containsKey(memberId);
-        if (isNew && setlist.getMembers().size() >= MAX_MEMBERS) {
-            throw new InvalidMemberException("Máximo " + MAX_MEMBERS + " músicos por setlist");
+        MemberRole newRole = role == null ? MemberRole.VIEWER : role;
+
+        if (setlist.getMembers().containsKey(memberId)) {
+            setlist.getMembers().put(memberId, newRole);
+            return memberResponses(setlist);
         }
-        // put en un Map: si ya estaba, solo cambia el valor (el rol). Idempotente
-        setlist.getMembers().put(memberId, role == null ? MemberRole.VIEWER : role);
+
+        Optional<Invitation> existing = invitations.findBySetlistIdAndUserId(setlistId, memberId);
+        if (existing.isPresent()) {
+            // Ya estaba invitado: no se duplica, solo cambia el rol. Idempotente
+            existing.get().setRole(newRole);
+        } else {
+            long total = setlist.getMembers().size() + invitations.countBySetlistId(setlistId);
+            if (total >= MAX_MEMBERS) {
+                throw new InvalidMemberException("Máximo " + MAX_MEMBERS + " músicos por setlist");
+            }
+            invitations.save(new Invitation(setlistId, memberId, newRole, System.currentTimeMillis()));
+        }
         return memberResponses(setlist);
     }
 
-    // Lo puede hacer el dueño (quitar a alguien) o el propio músico (salirse)
+    // Lo puede hacer el dueño (quitar a alguien o cancelar su invitación)
+    // o el propio músico (salirse de un setlist en el que ya está)
     public void removeMember(UUID currentUserId, UUID setlistId, UUID memberId) {
         Setlist setlist = setlists.findById(setlistId)
                 .filter(s -> !s.isDeleted())
@@ -79,9 +102,42 @@ public class SharingService {
             throw new SetlistNotFoundException(setlistId);
         }
         setlist.getMembers().remove(memberId);
+        invitations.findBySetlistIdAndUserId(setlistId, memberId).ifPresent(invitations::delete);
     }
 
-    // ---------- Lado del MÚSICO ----------
+    // ---------- Lado del MÚSICO: invitaciones ----------
+
+    @Transactional(readOnly = true)
+    public List<InvitationResponse> invitations(UUID userId) {
+        List<InvitationResponse> result = new ArrayList<>();
+        for (Invitation invitation : invitations.findByUserIdOrderByCreatedAtDesc(userId)) {
+            // Si el dueño borró el setlist, la invitación ya no se enseña
+            setlists.findById(invitation.getSetlistId())
+                    .filter(s -> !s.isDeleted())
+                    .ifPresent(setlist -> result.add(toInvitationResponse(invitation, setlist)));
+        }
+        return result;
+    }
+
+    // Aceptar: pasa de "invitado" a "miembro" con el rol que eligió el dueño
+    public SharedSetlistResponse acceptInvitation(UUID userId, UUID setlistId) {
+        Invitation invitation = invitations.findBySetlistIdAndUserId(setlistId, userId)
+                .orElseThrow(() -> new InvitationNotFoundException(setlistId));
+        Setlist setlist = setlists.findById(setlistId)
+                .filter(s -> !s.isDeleted())
+                .orElseThrow(() -> new InvitationNotFoundException(setlistId));
+        setlist.getMembers().put(userId, invitation.getRole());
+        invitations.delete(invitation);
+        return toShared(setlist, userId);
+    }
+
+    public void declineInvitation(UUID userId, UUID setlistId) {
+        Invitation invitation = invitations.findBySetlistIdAndUserId(setlistId, userId)
+                .orElseThrow(() -> new InvitationNotFoundException(setlistId));
+        invitations.delete(invitation);
+    }
+
+    // ---------- Lado del MÚSICO: setlists compartidos ----------
 
     @Transactional(readOnly = true)
     public List<SharedSetlistResponse> sharedWith(UUID userId) {
@@ -154,6 +210,20 @@ public class SharingService {
         );
     }
 
+    private InvitationResponse toInvitationResponse(Invitation invitation, Setlist setlist) {
+        User owner = users.findById(setlist.getOwnerId())
+                .orElseThrow(() -> new UserNotFoundException(setlist.getOwnerId()));
+        return new InvitationResponse(
+                setlist.getId(),
+                setlist.getName(),
+                setlist.getDate(),
+                setlist.getItems().size(),
+                UserSummary.from(owner),
+                invitation.getRole(),
+                invitation.getCreatedAt()
+        );
+    }
+
     // ---------- Ayudantes ----------
 
     private Setlist getOwned(UUID ownerId, UUID setlistId) {
@@ -163,11 +233,30 @@ public class SharingService {
                 .orElseThrow(() -> new SetlistNotFoundException(setlistId));
     }
 
+    // Miembros + invitados pendientes, todos juntos y ordenados por nombre
     private List<MemberResponse> memberResponses(Setlist setlist) {
         Map<UUID, MemberRole> members = setlist.getMembers();
-        return users.findAllById(members.keySet()).stream()
-                .map(user -> MemberResponse.from(user, members.get(user.getId())))
-                .sorted(Comparator.comparing(MemberResponse::displayName, String.CASE_INSENSITIVE_ORDER))
-                .toList();
+        List<Invitation> pending = invitations.findBySetlistId(setlist.getId());
+
+        Set<UUID> ids = new HashSet<>(members.keySet());
+        pending.forEach(invitation -> ids.add(invitation.getUserId()));
+        Map<UUID, User> usersById = users.findAllById(ids).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
+
+        List<MemberResponse> result = new ArrayList<>();
+        members.forEach((id, role) -> {
+            User user = usersById.get(id);
+            if (user != null) {
+                result.add(MemberResponse.from(user, role, false));
+            }
+        });
+        for (Invitation invitation : pending) {
+            User user = usersById.get(invitation.getUserId());
+            if (user != null) {
+                result.add(MemberResponse.from(user, invitation.getRole(), true));
+            }
+        }
+        result.sort(Comparator.comparing(MemberResponse::displayName, String.CASE_INSENSITIVE_ORDER));
+        return result;
     }
 }
