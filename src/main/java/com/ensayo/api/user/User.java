@@ -41,6 +41,17 @@ public class User {
     @Column(nullable = false)
     private long createdAt;
 
+    // Guía 25: perfil más completo. Los tres pueden ser null
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private Avatar avatar;
+
+    @Column(length = 160)
+    private String bio;
+
+    @Column(length = 60)
+    private String city;
+
     protected User() {
     }
 
@@ -94,5 +105,29 @@ public class User {
 
     public long getCreatedAt() {
         return createdAt;
+    }
+
+    public Avatar getAvatar() {
+        return avatar;
+    }
+
+    public void setAvatar(Avatar avatar) {
+        this.avatar = avatar;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public void setBio(String bio) {
+        this.bio = bio;
+    }
+
+    public String getCity() {
+        return city;
+    }
+
+    public void setCity(String city) {
+        this.city = city;
     }
 }
