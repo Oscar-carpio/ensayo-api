@@ -36,13 +36,13 @@ public class NoteService {
         Setlist setlist = getVisible(userId, setlistId);
         List<SetlistNote> found = notes.findTop100BySetlistIdOrderByCreatedAtDesc(setlistId);
 
-        // Una sola consulta para los nombres de todos los autores
+        // Una sola consulta para todos los autores (nombre y avatar)
         Set<UUID> authorIds = found.stream().map(SetlistNote::getAuthorId).collect(Collectors.toSet());
-        Map<UUID, String> names = users.findAllById(authorIds).stream()
-                .collect(Collectors.toMap(User::getId, User::getDisplayName));
+        Map<UUID, User> authors = users.findAllById(authorIds).stream()
+                .collect(Collectors.toMap(User::getId, Function.identity()));
 
         return found.stream()
-                .map(note -> toResponse(note, names.getOrDefault(note.getAuthorId(), UNKNOWN_AUTHOR), userId, setlist))
+                .map(note -> toResponse(note, authors.get(note.getAuthorId()), userId, setlist))
                 .toList();
     }
 
@@ -51,8 +51,8 @@ public class NoteService {
         // strip(): fuera espacios y saltos de línea sobrantes al principio y al final
         SetlistNote note = notes.save(
                 new SetlistNote(setlistId, userId, request.text().strip(), System.currentTimeMillis()));
-        String authorName = users.findById(userId).map(User::getDisplayName).orElse(UNKNOWN_AUTHOR);
-        return toResponse(note, authorName, userId, setlist);
+        User author = users.findById(userId).orElse(null);
+        return toResponse(note, author, userId, setlist);
     }
 
     public void delete(UUID userId, UUID setlistId, UUID noteId) {
@@ -77,13 +77,15 @@ public class NoteService {
         return note.getAuthorId().equals(userId) || setlist.getOwnerId().equals(userId);
     }
 
-    private static NoteResponse toResponse(SetlistNote note, String authorName, UUID userId, Setlist setlist) {
+    // author == null: el usuario ya no existe (no debería pasar) -> "Alguien" y sin avatar
+    private static NoteResponse toResponse(SetlistNote note, User author, UUID userId, Setlist setlist) {
         return new NoteResponse(
                 note.getId(),
                 note.getText(),
                 note.getCreatedAt(),
                 note.getAuthorId(),
-                authorName,
+                author == null ? UNKNOWN_AUTHOR : author.getDisplayName(),
+                author == null ? null : author.getAvatar(),
                 canDelete(note, userId, setlist)
         );
     }

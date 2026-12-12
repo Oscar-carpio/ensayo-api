@@ -27,7 +27,32 @@ public class UserService {
         User user = get(userId);
         user.setDisplayName(request.displayName().trim());
         user.replaceInstruments(request.instruments());
+        // null = "no lo toques" (app vieja); "" = bórralo
+        if (request.avatar() != null) {
+            user.setAvatar(parseAvatar(request.avatar()));
+        }
+        if (request.bio() != null) {
+            user.setBio(blankToNull(request.bio()));
+        }
+        if (request.city() != null) {
+            user.setCity(blankToNull(request.city()));
+        }
         return ProfileResponse.from(user);
+    }
+
+    // "" -> sin avatar (la app enseña tus iniciales); un nombre que no está en la lista -> 400
+    static Avatar parseAvatar(String key) {
+        if (key.isBlank()) {
+            return null;
+        }
+        return Avatar.parse(key)
+                .orElseThrow(() -> new InvalidProfileException("Avatar desconocido: " + key));
+    }
+
+    // strip(): fuera espacios y saltos de línea de los lados. Si no queda nada, se guarda null
+    static String blankToNull(String text) {
+        String stripped = text.strip();
+        return stripped.isEmpty() ? null : stripped;
     }
 
     // Con "@" busca el email EXACTO; sin "@" busca por trozo del nombre.

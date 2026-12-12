@@ -2,12 +2,14 @@ package com.ensayo.api.notes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import com.ensayo.api.TestcontainersConfiguration;
 import com.ensayo.api.setlist.SetlistNotFoundException;
 import com.ensayo.api.setlist.SetlistRequest;
 import com.ensayo.api.setlist.SetlistService;
 import com.ensayo.api.sharing.SharingService;
+import com.ensayo.api.user.Avatar;
 import com.ensayo.api.user.User;
 import com.ensayo.api.user.UserRepository;
 import java.util.List;
@@ -125,6 +127,23 @@ class NoteServiceTest {
 
         assertThatThrownBy(() -> service.delete(lider, otroSetlist, nota.id()))
                 .isInstanceOf(NoteNotFoundException.class);
+    }
+
+    // Guía 25: cada nota lleva el avatar de su autor (o null si no ha elegido)
+    @Test
+    void cadaNotaLlevaElAvatarDeSuAutor() {
+        User lidia = users.findById(lider).orElseThrow();
+        lidia.setAvatar(Avatar.FUEGO);
+        users.save(lidia);
+
+        service.add(lider, setlistId, new NoteRequest("Ensayo a las 18:00"));
+        service.add(musico, setlistId, new NoteRequest("Llevo el capo"));
+
+        assertThat(service.list(musico, setlistId))
+                .extracting(NoteResponse::authorName, NoteResponse::authorAvatar)
+                .containsExactlyInAnyOrder(
+                        tuple("Lidia", Avatar.FUEGO),
+                        tuple("Mario", null));
     }
 
     private UUID createUser(String email, String name) {

@@ -4,15 +4,27 @@ import java.util.Set;
 import java.util.UUID;
 
 // Lo que ves de OTRO usuario: nunca su email entero, solo una pista ("ca***@gmail.com")
-// para distinguir a dos "Juan"
-public record UserSummary(UUID id, String displayName, String maskedEmail, Set<Instrument> instruments) {
+// para distinguir a dos "Juan". Avatar, ciudad y bio son públicos: el propio usuario
+// decide qué escribe ahí ("Así te verán los músicos...")
+public record UserSummary(
+        UUID id,
+        String displayName,
+        String maskedEmail,
+        Set<Instrument> instruments,
+        Avatar avatar,
+        String city,
+        String bio
+) {
 
     public static UserSummary from(User user) {
         return new UserSummary(
                 user.getId(),
                 user.getDisplayName(),
                 mask(user.getEmail()),
-                Set.copyOf(user.getInstruments())
+                Set.copyOf(user.getInstruments()),
+                user.getAvatar(),
+                user.getCity(),
+                user.getBio()
         );
     }
 
